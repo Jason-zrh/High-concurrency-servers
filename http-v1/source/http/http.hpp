@@ -927,17 +927,17 @@ private:
             rsp.SetHeader("Location", rsp._redirect_url);
         }
         // 2. 将rsp中的要素，按照http协议格式进行组织
-        std::stringstream rsp_str;
-        rsp_str << req._version << " " << std::to_string(rsp._statu) << " " << Util::StatuDescribe(rsp._statu) << "\r\n";
+        std::string response;
+        response.reserve(256 + rsp._body.size());
+        response.append(req._version).append(" ").append(std::to_string(rsp._statu)).append(" ").append(Util::StatuDescribe(rsp._statu)).append("\r\n");
         for (auto &head : rsp._headers)
         {
-            rsp_str << head.first << ": " << head.second << "\r\n";
+            response.append(head.first).append(": ").append(head.second).append("\r\n");
         }
-        rsp_str << "\r\n";
+        response.append("\r\n");
         if (req._method != "HEAD")
-            rsp_str << rsp._body;
+            response.append(rsp._body);
         // 3. 发送数据
-        std::string response = rsp_str.str();
         conn->Send(response.c_str(), response.size());
     }
 
