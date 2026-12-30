@@ -889,10 +889,12 @@ public:
      * 取消定时任务
      * - 并不会立刻删除任务
      * - 只是标记状态，在析构时不再执行任务回调
+     * - 立即释放回调，避免其捕获的连接对象滞留到任务到期
      */
     void Cancel()
     {
         _isCancel = true;
+        _task_cb = nullptr;
     }
 
 private:
