@@ -595,13 +595,57 @@ typedef enum
 class HttpContext
 {
 private:
+    // 手写切分请求行，与以下正则（忽略大小写）等价：
+    // (GET|HEAD|POST|PUT|DELETE) ([^?]*)(?:\?(.*))? (HTTP/1\.[01])(?:\n|\r\n)?
+    static bool SplitHttpLine(const std::string &line, std::string *method, std::string *path, std::string *query, std::string *version)
+    {
+        static const char *const methods[] = {"GET", "HEAD", "POST", "PUT", "DELETE"};
+        const size_t VERSION_LEN = 8; // HTTP/1.x
+
+        size_t end = line.size();
+        if (end > 0 && line[end - 1] == '\n')
+        {
+            end--;
+            if (end > 0 && line[end - 1] == '\r')
+                end--;
+        }
+
+        size_t begin = 0;
+        for (const char *m : methods)
+        {
+            size_t len = strlen(m);
+            if (end > len && line[len] == ' ' && strncasecmp(line.data(), m, len) == 0)
+            {
+                method->assign(line, 0, len);
+                begin = len + 1;
+                break;
+            }
+        }
+        if (begin == 0 || end < begin + VERSION_LEN + 1)
+            return false;
+
+        size_t ver = end - VERSION_LEN;
+        if (line[ver - 1] != ' ' || strncasecmp(line.data() + ver, "HTTP/1.", 7) != 0 || (line[end - 1] != '0' && line[end - 1] != '1'))
+            return false;
+        version->assign(line, ver, VERSION_LEN);
+
+        size_t target_end = ver - 1;
+        size_t mark = line.find('?', begin);
+        if (mark == std::string::npos || mark >= target_end)
+        {
+            path->assign(line, begin, target_end - begin);
+            return true;
+        }
+        path->assign(line, begin, mark - begin);
+        query->assign(line, mark + 1, target_end - mark - 1);
+        return query->find_first_of("\r\n") == std::string::npos; // 正则中的 . 不匹配换行
+    }
+
     // 解析请求行
     bool ParseHttpLine(const std::string &line)
     {
-        std::smatch matches;
-        // 该表达式捕获四部分：请求方法、路径（不含查询）、可选查询字符串、协议版本
-        static const std::regex e("(GET|HEAD|POST|PUT|DELETE) ([^?]*)(?:\\?(.*))? (HTTP/1\\.[01])(?:\n|\r\n)?", std::regex::icase);
-        bool ret = std::regex_match(line, matches, e);
+        std::string method, path, query, version;
+        bool ret = SplitHttpLine(line, &method, &path, &query, &version);
         if (ret == false)
         {
             _recv_statu = RECV_HTTP_ERROR;
@@ -614,17 +658,16 @@ private:
         // 3 : user=xiaoming&pass=123123
         // 4 : HTTP/1.1
         // 请求方法的获取
-        _request._method = matches[1];
+        _request._method = method;
         std::transform(_request._method.begin(), _request._method.end(), _request._method.begin(), ::toupper);
         // 资源路径的获取，需要进行URL解码操作，但是不需要+转空格
-        _request._path = Util::UrlDecode(matches[2], false);
+        _request._path = Util::UrlDecode(path, false);
         // 协议版本的获取
-        _request._version = matches[4];
+        _request._version = version;
         // 查询字符串的获取与处理
         std::vector<std::string> query_string_arry;
-        std::string query_string = matches[3];
         // 查询字符串的格式 key=val&key=val....., 先以 & 符号进行分割，得到各个字串
-        Util::Split(query_string, "&", &query_string_arry);
+        Util::Split(query, "&", &query_string_arry);
         // 针对各个字串，以 = 符号进行分割，得到key 和val， 得到之后也需要进行URL解码
         for (auto &str : query_string_arry)
         {
