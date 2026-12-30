@@ -1530,10 +1530,23 @@ private:
     // 保证线程安全啊bro
     void SendInLoop(const char *data, size_t len)
     {
-        // 不是真正发送数据，而是将数据放到发送缓冲区中
         if (_state == DISCONNECTED)
             return;
 
+        // 没有积压数据时先直接发送，省去两次 epoll_ctl 和一轮 epoll_wait
+        if (_outBuffer.ReadAbleSize() == 0 && _channel.WriteAble() == false)
+        {
+            ssize_t ret = _socket.NonBlockSend(const_cast<char *>(data), len);
+            if (ret > 0)
+            {
+                data += ret;
+                len -= ret;
+            }
+            if (len == 0)
+                return;
+        }
+
+        // 没发完或发送出错：放入发送缓冲区，由 HandleWrite 继续发送或处理错误
         _outBuffer.Write(data, len);
 
         if (_channel.WriteAble() == false)
@@ -1564,6 +1577,9 @@ private:
 
     void ReleaseInLoop()
     {
+        // 直接发送后，流水线请求可能多次走到这里，只释放一次
+        if (_state == DISCONNECTED)
+            return;
         // 修改链接状态
         _state = DISCONNECTED;
         // 移除连接的事件监控
