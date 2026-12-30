@@ -600,7 +600,7 @@ private:
     {
         std::smatch matches;
         // 该表达式捕获四部分：请求方法、路径（不含查询）、可选查询字符串、协议版本
-        std::regex e("(GET|HEAD|POST|PUT|DELETE) ([^?]*)(?:\\?(.*))? (HTTP/1\\.[01])(?:\n|\r\n)?", std::regex::icase);
+        static const std::regex e("(GET|HEAD|POST|PUT|DELETE) ([^?]*)(?:\\?(.*))? (HTTP/1\\.[01])(?:\n|\r\n)?", std::regex::icase);
         bool ret = std::regex_match(line, matches, e);
         if (ret == false)
         {
