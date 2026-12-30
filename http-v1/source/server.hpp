@@ -1658,6 +1658,9 @@ private:
             if (ret > 0)
             {
                 _inBuffer.Write(buffer, ret);
+                // 没读满说明内核缓冲区已空；epoll 是水平触发，后续数据或关闭会再次通知
+                if (static_cast<size_t>(ret) < sizeof(buffer))
+                    break;
                 continue;
             }
 
