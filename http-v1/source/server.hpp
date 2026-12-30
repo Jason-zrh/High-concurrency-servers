@@ -998,6 +998,12 @@ public:
     void TimerRefresh(uint64_t id);
     void TimerCancel(uint64_t id);
 
+    // 累计 tick 数，只能在所属线程内调用
+    uint64_t TotalTick() const
+    {
+        return _total_tick;
+    }
+
     // 有线程安全问题，只能在组件内执行
     bool HasTimer(uint64_t id)
     {
@@ -1015,6 +1021,7 @@ public:
      */
     void Run()
     {
+        _total_tick++;
         _tick = (_tick + 1) % _capacity;
 
         // 清空当前槽位，触发定时任务析构
@@ -1074,6 +1081,7 @@ private:
     }
 
 private:
+    uint64_t _total_tick = 0; // 累计 tick 数（不回绕）
     int _tick;     // 当前时间指针（秒针）
     int _capacity; // 时间轮容量
 
@@ -1179,6 +1187,11 @@ public:
     void TimerCancel(uint64_t id)
     {
         return _timer_wheel.TimerCancel(id);
+    }
+
+    uint64_t TimerTick() const
+    {
+        return _timer_wheel.TotalTick();
     }
 
     // 检查定时器任务是否存在
@@ -1746,8 +1759,12 @@ private:
     void HandleEvent()
     {
         // 刷新连接的活跃度 - 延迟定时销毁任务
-        if (_enable_inactive_release == true)
+        // 同一个 tick 内重复刷新会落在同一个槽位，只需刷新一次
+        if (_enable_inactive_release == true && _last_refresh_tick != _loop->TimerTick())
+        {
+            _last_refresh_tick = _loop->TimerTick();
             _loop->TimerRefresh(_connect_id);
+        }
 
         // 调用组件使用者的事件回调
         if (_any_cb)
@@ -1759,6 +1776,7 @@ private:
 private:
     int _sockfd;                   // 关联文件描述符
     bool _enable_inactive_release; // 是否启动销毁非活跃链接
+    uint64_t _last_refresh_tick = UINT64_MAX; // 上次刷新定时任务时的 tick
     uint64_t _connect_id;          // 连接唯一id -- 为了简化操作，可以同时作为定时器id
     ConnectState _state;           // 链接状态管理
     Socket _socket;                // 套接字操作管理
