@@ -1416,12 +1416,17 @@ public:
     // 发送数据
     void Send(const char *data, size_t len)
     {
+        // 已在所属线程中则直接发送，避免多次拷贝 Buffer
+        if (_loop->IsInLoop())
+            return SendInLoop(data, len);
+
         // 这里的data可能是外部临时变量，该任务被压入任务队列，如果外部空间释放会导致空指针引用
         Buffer buf;
         buf.Write(data, len);
         auto self = shared_from_this();
         _loop->RunInLoop([self, buf]()
-                         { self->SendInLoop(buf); });
+                         { Buffer tmp(buf);
+                           self->SendInLoop(tmp.ReadPos(), tmp.ReadAbleSize()); });
     }
 
     // 提供给组件使用者的关闭接口 -- 并不实际关闭，需要判断有咩有数据待处理
@@ -1523,13 +1528,13 @@ public:
 
 private:
     // 保证线程安全啊bro
-    void SendInLoop(Buffer buf)
+    void SendInLoop(const char *data, size_t len)
     {
         // 不是真正发送数据，而是将数据放到发送缓冲区中
         if (_state == DISCONNECTED)
             return;
 
-        _outBuffer.WriteBuffer(buf);
+        _outBuffer.Write(data, len);
 
         if (_channel.WriteAble() == false)
             _channel.EnableWrite();
